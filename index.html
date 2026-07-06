@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Password Rotation Tracker — know when to rotate what</title>
+<meta name="description" content="Free password rotation reminder. Track account names, last-changed dates and rotation intervals — never stores a single password. Offline &amp; private.">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="./icon-180.png">
+<meta name="theme-color" content="#334155">
+<style>
+  :root { --accent: #94a3b8; --accent-dk: #334155; --bg: #0b1220; --card: #131c2e; --line: #23304a; --ink: #e7edf7; --muted: #8fa1bd; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  .wrap { max-width: 560px; margin: 0 auto; padding: 20px 16px 40px; }
+  header h1 { font-size: 24px; margin: 0; letter-spacing: -0.02em; }
+  header small { color: var(--muted); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-top: 14px; }
+  label { display: block; font-size: 12.5px; color: var(--muted); margin: 8px 0 4px; }
+  input, select { width: 100%; background: #0e1626; color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 9px; font-size: 14.5px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
+  .row { display: flex; gap: 8px; margin-top: 12px; }
+  button.btn { flex: 1; padding: 11px; border-radius: 10px; border: 1px solid var(--line); background: #18233a; color: var(--ink); font-weight: 600; cursor: pointer; font-size: 14.5px; }
+  button.btn.primary { background: var(--accent-dk); border-color: var(--accent-dk); color: #fff; }
+  .item { border-bottom: 1px solid var(--line); padding: 10px 2px; display: flex; align-items: center; gap: 10px; }
+  .item:last-child { border-bottom: none; }
+  .dot { width: 12px; height: 12px; border-radius: 50%; flex: none; }
+  .dot.overdue { background: #ef4444; }
+  .dot.due { background: #f59e0b; }
+  .dot.ok { background: #22c55e; }
+  .item .info { flex: 1; }
+  .item .meta { font-size: 12.5px; color: var(--muted); }
+  .item button { background: none; border: none; cursor: pointer; font-size: 13px; color: var(--accent); font-weight: 600; }
+  .item button.del { color: #f87171; }
+  .privacy { font-size: 12px; color: var(--muted); margin-top: 10px; }
+  .empty { color: var(--muted); font-size: 14px; padding: 8px 0; }
+  .ad-slot { display: none; margin-top: 14px; }
+  footer { margin-top: 26px; text-align: center; font-size: 12.5px; color: var(--muted); line-height: 2; }
+  footer a { color: var(--accent); text-decoration: none; font-weight: 600; margin: 0 6px; white-space: nowrap; }
+  .disclosure { font-size: 11.5px; opacity: 0.8; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>🔑 Password Rotation Tracker</h1>
+    <small>Which passwords and API keys are getting stale? Track names + dates only — <b>no passwords are ever stored</b>.</small>
+  </header>
+
+  <div class="card">
+    <div class="grid2">
+      <div><label>Account / key name</label><input id="fName" placeholder="Work email"></div>
+      <div><label>Last changed</label><input id="fLast" type="date"></div>
+      <div><label>Rotate every</label><select id="fInterval">
+        <option value="30">30 days</option><option value="60">60 days</option>
+        <option value="90" selected>90 days</option><option value="180">180 days</option>
+        <option value="365">1 year</option></select></div>
+      <div><label>Note (optional)</label><input id="fNote" placeholder="uses authenticator"></div>
+    </div>
+    <div class="row"><button class="btn primary" id="addBtn">Track it</button></div>
+  </div>
+
+  <div class="card">
+    <div id="list"></div>
+    <div class="privacy">🔒 This tool intentionally has no password field. Names and dates live only in your browser.</div>
+  </div>
+
+  <div class="ad-slot" id="adSlot"><!-- ad code goes here after network approval --></div>
+
+  <footer>
+    <div>More free tools:
+      <a href="https://tobyhattenburg-beep.github.io/free-tools-hub/">All tools</a>
+      <a href="https://tobyhattenburg-beep.github.io/renewal-reminder/">Renewal Reminder</a>
+      <a href="https://tobyhattenburg-beep.github.io/ai-paste-guard/">AI Paste Guard</a>
+      <a href="https://tobyhattenburg-beep.github.io/pii-scrubber/">PII Scrubber</a>
+    </div>
+    <div class="disclosure">Some links on our tools may be affiliate links — they cost you nothing and support the free tools.</div>
+  </footer>
+</div>
+
+<script src="./rotate-model.js"></script>
+<script>
+(function () {
+  'use strict';
+  var M = window.RotateModel;
+  var KEY = 'prt_items_v1';
+  var DEMO = /[?&]demo=1/.test(location.search);
+  var items = [];
+  try { items = JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) {}
+
+  function todayIso(offset) {
+    var d = new Date();
+    d.setDate(d.getDate() + (offset || 0));
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+  if (DEMO) {
+    items = [
+      { id: 'd1', name: 'Work email', lastRotated: todayIso(-200), intervalDays: 90, note: '' },
+      { id: 'd2', name: 'Bank login', lastRotated: todayIso(-80), intervalDays: 90, note: 'has 2FA' },
+      { id: 'd3', name: 'GitHub token', lastRotated: todayIso(-10), intervalDays: 60, note: 'CI deploys' }
+    ];
+  }
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function persist() { if (!DEMO) localStorage.setItem(KEY, JSON.stringify(items)); }
+
+  function render() {
+    var T = todayIso(0);
+    var host = document.getElementById('list');
+    if (!items.length) { host.innerHTML = '<div class="empty">Nothing tracked yet.</div>'; return; }
+    host.innerHTML = M.sortByUrgency(items, T).map(function (it) {
+      var b = M.bucket(it, T);
+      var d = M.daysUntilDue(it, T);
+      var when = d < 0 ? Math.abs(d) + ' days overdue' : d === 0 ? 'due today' : 'due in ' + d + ' days';
+      return '<div class="item"><span class="dot ' + b + '"></span><span class="info"><b>' + esc(it.name) + '</b>' +
+        '<div class="meta">' + esc(when) + ' · ' + M.ageDays(it, T) + ' days old · every ' + it.intervalDays + 'd' +
+        (it.note ? ' · ' + esc(it.note) : '') + '</div></span>' +
+        '<button data-rot="' + esc(it.id) + '">Rotated ✓</button>' +
+        '<button class="del" data-del="' + esc(it.id) + '">✕</button></div>';
+    }).join('');
+  }
+
+  document.getElementById('list').addEventListener('click', function (ev) {
+    var t = ev.target;
+    if (t.dataset.rot) {
+      var it = items.filter(function (x) { return x.id === t.dataset.rot; })[0];
+      if (it) { it.lastRotated = todayIso(0); persist(); render(); }
+    } else if (t.dataset.del) {
+      items = items.filter(function (x) { return x.id !== t.dataset.del; });
+      persist();
+      render();
+    }
+  });
+
+  document.getElementById('addBtn').addEventListener('click', function () {
+    var it = {
+      id: 'p' + Date.now(),
+      name: document.getElementById('fName').value.trim(),
+      lastRotated: document.getElementById('fLast').value,
+      intervalDays: +document.getElementById('fInterval').value,
+      note: document.getElementById('fNote').value.trim()
+    };
+    var errs = M.validate(it);
+    if (errs.length) { alert('Please fill: ' + errs.join(', ')); return; }
+    items.push(it);
+    persist();
+    document.getElementById('fName').value = '';
+    document.getElementById('fNote').value = '';
+    render();
+  });
+
+  document.getElementById('fLast').value = todayIso(0);
+  render();
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('./sw.js');
+})();
+</script>
+</body>
+</html>
